@@ -16,6 +16,8 @@ package org.lineageos.fp6.doze
 class PulseStateMachine(
     private val trigger: LiftTrigger,
     private val sendPulse: () -> Unit,
+    /** Whether a pulse is visible, not necessarily one requested here. */
+    private val isPulseDisplayActive: () -> Boolean,
     private val log: (String) -> Unit,
 ) {
     enum class State {
@@ -76,6 +78,12 @@ class PulseStateMachine(
                 "lift dropped: $lockReason lockout, " +
                     "event ${lockedUntilMs - eventMs} ms before expiry"
             )
+            return false
+        }
+        // A pulse may outlast the lockout, for example after a touch. Another request would not
+        // show anything new, but the lockout would swallow the next real lift.
+        if (isPulseDisplayActive()) {
+            log("lift dropped: display already on")
             return false
         }
         lock(nowMs + PULSE_LOCKOUT_MS, "PULSE")

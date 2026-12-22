@@ -16,6 +16,13 @@ interface HoldSource {
     fun evaluate(nowMs: Long): HoldResult
 }
 
+interface DisplayWatcher {
+    /** @param onChanged called on every change of the display, not only when it turns off */
+    fun start(onChanged: () -> Unit)
+
+    fun stop()
+}
+
 interface Scheduler {
     fun schedule(delayMs: Long, action: () -> Unit)
 
@@ -33,6 +40,7 @@ interface Scheduler {
  */
 class PulseExtender(
     private val holdSource: HoldSource,
+    private val displayWatcher: DisplayWatcher,
     private val scheduler: Scheduler,
     /** Milliseconds since boot including sleep. */
     private val clock: () -> Long,
@@ -65,21 +73,36 @@ class PulseExtender(
     private fun startMeasuring(id: Int, requestedAtMs: Long) {
         // Handler timers do not advance during suspend, so this may run much later than planned.
         val elapsedMs = clock() - requestedAtMs
-        val problem =
-            when {
-                elapsedMs > LATEST_SENSOR_START_MS -> "sensor start late, after $elapsedMs ms"
-                !isPulseDisplayActive() -> "clock not visible after $elapsedMs ms"
-                !holdSource.start() -> "sensors not available"
-                else -> null
-            }
-        if (problem != null) {
-            cancel(problem)
+        if (elapsedMs > LATEST_SENSOR_START_MS) {
+            cancel("sensor start late, after $elapsedMs ms")
+            return
+        }
+        if (!isPulseDisplayActive()) {
+            cancel("clock not visible after $elapsedMs ms")
             return
         }
         measuring = true
+        // The device may suspend once the clock is gone. The decision would then be delayed and
+        // leave the sensors registered until the next wake-up.
+        displayWatcher.start { if (id == requestId) cancelIfClockIsGone() }
+        if (!holdSource.start()) {
+            cancel("sensors not available")
+            return
+        }
+        // It may have turned off before the watcher was registered.
+        cancelIfClockIsGone()
+        if (id != requestId) {
+            return
+        }
         // Registering takes time as well, only now the remaining delay is known.
         val delayMs = (requestedAtMs + DECISION_MS - clock()).coerceAtLeast(0)
         scheduler.schedule(delayMs) { if (id == requestId) decide(requestedAtMs) }
+    }
+
+    private fun cancelIfClockIsGone() {
+        if (!isPulseDisplayActive()) {
+            cancel("clock turned off")
+        }
     }
 
     private fun decide(requestedAtMs: Long) {
@@ -88,19 +111,18 @@ class PulseExtender(
         val visible = isPulseDisplayActive()
         // Checked last, right before sending.
         val elapsedMs = clock() - requestedAtMs
-        val problem =
-            when {
-                !result.held -> "not held"
-                !result.uncovered -> "covered or proximity unknown"
-                !visible -> "clock not visible"
-                elapsedMs > LATEST_DECISION_MS -> "decision late"
-                else -> null
-            }
-        if (problem == null) {
+        val problems =
+            listOfNotNull(
+                "decision late".takeIf { elapsedMs > LATEST_DECISION_MS },
+                "clock not visible".takeUnless { visible },
+                "covered or proximity unknown".takeUnless { result.uncovered },
+                "not held".takeUnless { result.held },
+            )
+        if (problems.isEmpty()) {
             sendExtension()
             onExtended(requestedAtMs)
         }
-        val outcome = if (problem == null) "sent" else "skipped, $problem"
+        val outcome = if (problems.isEmpty()) "sent" else "skipped, ${problems.joinToString()}"
         log("extension: $outcome, after $elapsedMs ms, ${result.details}")
     }
 
@@ -110,6 +132,7 @@ class PulseExtender(
         scheduler.cancelAll()
         if (measuring) {
             measuring = false
+            displayWatcher.stop()
             holdSource.stop()
         }
     }
