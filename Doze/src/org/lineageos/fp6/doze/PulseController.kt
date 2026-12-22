@@ -36,10 +36,16 @@ class PulseController(private val context: Context) {
             setReferenceCounted(false)
         }
     private val stateMachine =
-        PulseStateMachine(TiltTrigger(context, handler, ::onTilt), ::sendPulse, ::log)
+        PulseStateMachine(
+            TiltTrigger(context, handler, ::onTilt),
+            ::sendPulse,
+            ::isPulseDisplayActive,
+            ::log,
+        )
     private val extender =
         PulseExtender(
             HoldSensors(context, handler),
+            DefaultDisplayWatcher(displayManager, handler),
             HandlerScheduler(handler),
             SystemClock::elapsedRealtime,
             ::isPulseDisplayActive,
@@ -148,6 +154,36 @@ class PulseController(private val context: Context) {
     private fun log(message: String) {
         if (Log.isLoggable(TAG, Log.DEBUG)) {
             Log.d(TAG, "[${SystemClock.elapsedRealtimeNanos()}] $message")
+        }
+    }
+
+    private class DefaultDisplayWatcher(
+        private val displayManager: DisplayManager,
+        private val handler: Handler,
+    ) : DisplayWatcher {
+        private var listener: DisplayManager.DisplayListener? = null
+
+        override fun start(onChanged: () -> Unit) {
+            stop()
+            val newListener =
+                object : DisplayManager.DisplayListener {
+                    override fun onDisplayChanged(displayId: Int) {
+                        if (displayId == Display.DEFAULT_DISPLAY) {
+                            onChanged()
+                        }
+                    }
+
+                    override fun onDisplayAdded(displayId: Int) {}
+
+                    override fun onDisplayRemoved(displayId: Int) {}
+                }
+            listener = newListener
+            displayManager.registerDisplayListener(newListener, handler)
+        }
+
+        override fun stop() {
+            listener?.let { displayManager.unregisterDisplayListener(it) }
+            listener = null
         }
     }
 
