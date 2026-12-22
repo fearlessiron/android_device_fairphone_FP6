@@ -84,6 +84,11 @@ class PulseStateMachine(
         return true
     }
 
+    /** @param requestedAtMs when the pulse that now stays longer was requested */
+    fun onPulseExtended(requestedAtMs: Long) {
+        lock(requestedAtMs + EXTENDED_PULSE_LOCKOUT_MS, "PULSE")
+    }
+
     fun stateAt(nowMs: Long): State =
         when {
             !registered -> State.DISABLED
@@ -117,9 +122,16 @@ class PulseStateMachine(
         const val SCREEN_OFF_LOCKOUT_MS = 2500L
 
         /**
-         * Meant to outlast the clock, because another request while it is visible extends it.
-         * Starts with the request, so a slow display may exceed it slightly.
+         * Meant to outlast the clock, because a lift while it is visible would extend it. Only
+         * [PulseExtender] may do that. Starts with the request, so a slow display may exceed it
+         * slightly.
          */
         const val PULSE_LOCKOUT_MS = 7000L
+
+        /**
+         * Replaces [PULSE_LOCKOUT_MS] once the clock was extended, also counted from the first
+         * request. Leaves some time to put the device down after the clock turned off.
+         */
+        const val EXTENDED_PULSE_LOCKOUT_MS = 14_000L
     }
 }
