@@ -107,7 +107,7 @@ class PulseController(private val context: Context) {
     private fun sendPulse() {
         // Never released early, further tilts of the same lift must not shorten it.
         wakeLock.acquire(WAKE_LOCK_TIMEOUT_MS)
-        // SystemUI only listens as the system user and does its own proximity check.
+        // SystemUI only listens as the system user.
         context.sendBroadcastAsUser(
             Intent(ACTION_DOZE_PULSE).setPackage(SYSTEMUI_PACKAGE),
             UserHandle.SYSTEM,
