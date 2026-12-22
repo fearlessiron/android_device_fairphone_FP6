@@ -7,6 +7,11 @@
     <!-- Doze: does this device support STATE_DOZE?  -->
     <bool name="doze_display_state_supported">true</bool>
 
+    <!-- Doze: check proximity sensor before pulsing?
+         The sensor does not report within the 500 ms that SystemUI waits for it, so the check
+         only delays every pulse without detecting a covered device. -->
+    <bool name="doze_proximity_check_before_pulse">false</bool>
+
     <!-- Should we vibrate on an icon animation of the shelf. This should only be active if the
      vibrator is capable of subtle vibrations -->
     <bool name="config_vibrateOnIconAnimation">true</bool>

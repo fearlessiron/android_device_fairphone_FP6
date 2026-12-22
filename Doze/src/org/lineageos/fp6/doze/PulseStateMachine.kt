@@ -118,7 +118,7 @@ class PulseStateMachine(
 
         /**
          * Meant to outlast the clock, because another request while it is visible extends it.
-         * Starts with the request, so a slow proximity check or display may exceed it slightly.
+         * Starts with the request, so a slow display may exceed it slightly.
          */
         const val PULSE_LOCKOUT_MS = 7000L
     }
